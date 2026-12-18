@@ -8,7 +8,9 @@ How much next-token accuracy a model keeps when the latter half of its blocks is
 (residual damping 0.30, direction scramble, relative noise, half of the attention heads ablated),
 and whether the autonomous homeostatic regulator helps on lesions that change direction (it
 cancels pure residual damping by construction, so that case is excluded from the gain column).
-It is a robustness benchmark for internal perturbations, not a measure of consciousness.
+It is a comparison of how different models respond to the same simulated lesions, used as in-silico
+analogues of coma in a neuroscience research project. It is not a reliability benchmark for production
+models, and not a measure of consciousness.
 
 ## How to submit a model
 1. Run, on any hardware (a Colab T4 is enough up to ~3B parameters in fp16):

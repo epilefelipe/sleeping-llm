@@ -7,6 +7,15 @@
 
 > **In-Silico Modeling of Comatose States, Cognitive Re-ignition Dynamics, and Self-Locating Epistemology in Deep Neural Networks**
 
+**What this is:** a neuroscience research project that uses LLMs as in-silico "model organisms" for coma, since human brains can't be experimented on. It has several pillars:
+- **Inducing** coma-like states with controlled lesions (residual damping, attention collapse, head ablation).
+- **Measuring** how complex the model's response to a perturbation stays (an adaptation of the clinical PCI).
+- **Awakening:** testing what brings the model back (steering as in-silico deep brain stimulation, stochastic resonance, feedback loops).
+- **Self-location:** how a re-awakened model reasons about how much time has passed (the Sleeping Beauty problem).
+- **Clinical translation:** comparing the artificial signals with EEG from comatose patients.
+
+**What this is not:** a tool to make LLMs more reliable or to keep them from failing in production. Breaking the model is only the starting point; the research is about what brings it back and what that could teach us about real coma.
+
 > [!WARNING]
 > **Draft v0.6 — several results below are under correction.** Experiments 17–23 found the following:
 > - **The PCI measurement (EXP-17).** The perturbational contrast of experiments 03/04 includes the lesion effect itself (PR #1). With the corrected, paired measurement PCI *rises* under residual damping.
