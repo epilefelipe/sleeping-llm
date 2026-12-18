@@ -72,14 +72,19 @@ def fmt(v, pct=False):
 def main():
     paths = sorted(glob.glob(os.path.join(ROOT, "experiments", "results", "run_exp18_core_*.json")))
     paths += sorted(glob.glob(os.path.join(OUT_DIR, "submissions", "*.json")))
-    rows, rejected = [], []
+    rows, rejected, seen = [], [], set()
     for path in paths:
         run = json.load(open(path))
         try:
             validate(run, path)
-            rows.append(row_for(run, path))
+            row = row_for(run, path)
         except ValueError as err:
             rejected.append(str(err))
+            continue
+        if row["run_uuid"] in seen:
+            continue
+        seen.add(row["run_uuid"])
+        rows.append(row)
     rows.sort(key=lambda r: -r["robustness"])
     os.makedirs(OUT_DIR, exist_ok=True)
     with open(os.path.join(OUT_DIR, "leaderboard.json"), "w") as fh:
