@@ -1,0 +1,37 @@
+name: Submit a model run
+description: Share an EXP-18 (ComaBench) run on a model, GPU or dtype that is not on the leaderboard yet.
+title: "[Run] <model id> on <GPU> (<dtype>)"
+labels: ["research"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for running ComaBench! The fastest way is the Colab notebook: `notebooks/comabench_colab.ipynb`.
+        Runs are deterministic, so the most useful ones are **models, sizes or GPUs we have not tested yet**.
+  - type: input
+    id: model
+    attributes:
+      label: Model id
+      description: Hugging Face model id
+      placeholder: meta-llama/Llama-3.2-3B
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: GPU and dtype
+      placeholder: Colab A100 40 GB, bfloat16
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Run file
+      description: Attach or paste `experiments/results/run_exp18_core_<model>_<uuid>.json` without editing it. You can also open a pull request adding it to `experiments/results/`.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything surprising?
+      description: Non-finite NLL, the regulator hurting the intact model, errors, run time...
