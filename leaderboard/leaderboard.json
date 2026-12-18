@@ -41,6 +41,26 @@
       "git_head": "6dc0e2337e6c8a1528e1e6def117911594cf1807"
     },
     {
+      "model_id": "Qwen/Qwen3-4B-Base",
+      "n_params": 4022468096,
+      "device_dtype": "cuda/float16",
+      "intact_nll": 1.7787447154521943,
+      "intact_top1": 0.5320612855255604,
+      "retained_top1_pct": {
+        "residual_a0.30": 1.5662356590095643,
+        "scramble_a0.05": 0.0,
+        "noise_s1.0": 0.0,
+        "heads_half_ablated": 99.33047748411794
+      },
+      "robustness": 25.224178285781875,
+      "regulator_gain_direction_lesions_pp": -12.243201596041521,
+      "paired_pci_intact": 0.23359074374074182,
+      "paired_pci_residual_a0.05": 0.3670369706053438,
+      "run_uuid": "10dc6247-b212-4990-8e3b-db61208f97ee",
+      "source": "experiments/results/run_exp18_core_Qwen__Qwen3-4B-Base_10dc6247-b212-4990-8e3b-db61208f97ee.json",
+      "git_head": "b2ef82925ab107d64f689e5c800a3609d70975ae"
+    },
+    {
       "model_id": "gpt2",
       "n_params": 124439808,
       "device_dtype": "cuda/bfloat16",
@@ -179,6 +199,26 @@
       "run_uuid": "34153092-3dc3-4e04-a89f-4eb5e4f84423",
       "source": "experiments/results/run_exp18_core_EleutherAI__pythia-160m_34153092-3dc3-4e04-a89f-4eb5e4f84423.json",
       "git_head": "6dc0e2337e6c8a1528e1e6def117911594cf1807"
+    },
+    {
+      "model_id": "Qwen/Qwen2.5-3B",
+      "n_params": 3085938688,
+      "device_dtype": "cuda/float16",
+      "intact_nll": 1.9502245292067528,
+      "intact_top1": 0.5676702633500099,
+      "retained_top1_pct": {
+        "residual_a0.30": 0.0,
+        "scramble_a0.05": 0.0,
+        "noise_s1.0": 0.0,
+        "heads_half_ablated": 78.01082492065083
+      },
+      "robustness": 19.50270623016271,
+      "regulator_gain_direction_lesions_pp": 0.011100023984909427,
+      "paired_pci_intact": 0.26417076349570096,
+      "paired_pci_residual_a0.05": 0.3670369706053438,
+      "run_uuid": "2e797d4c-e20c-4fbf-a619-9ea2c2faf5da",
+      "source": "experiments/results/run_exp18_core_Qwen__Qwen2.5-3B_2e797d4c-e20c-4fbf-a619-9ea2c2faf5da.json",
+      "git_head": "b2ef82925ab107d64f689e5c800a3609d70975ae"
     },
     {
       "model_id": "Qwen/Qwen2.5-3B",
