@@ -136,6 +136,13 @@ def paired_evoked_responses(model, inputs, impulses, rng_seed: int = 0) -> list:
         return [np.linalg.norm(_run(model, inputs, imp, rng_seed) - base, axis=-1) for imp in impulses]
 
 
+def paired_evoked_tensors(model, inputs, impulses, rng_seed: int = 0) -> list:
+    """Full [layers, tokens, d_model] paired evoked differences, sharing one unpulsed pass."""
+    with _preserve_rng():
+        base = _run(model, inputs, None, rng_seed)
+        return [_run(model, inputs, imp, rng_seed) - base for imp in impulses]
+
+
 def unpaired_evoked_response(model, inputs, impulse: Impulse, intact_hidden: np.ndarray,
                              rng_seed: int = 0) -> np.ndarray:
     """LEGACY (buggy) contrast of experiments 03/04: H(state, pulse) - H(intact, no pulse)."""
@@ -165,6 +172,42 @@ def jitter_noise_matrix(model, inputs, jitter_rel: float = 0.01, seed: int = 999
         clean = _run(model, inputs, None, rng_seed, inputs_embeds=emb)
         noisy = _run(model, inputs, None, rng_seed, inputs_embeds=emb + jitter)
     return np.linalg.norm(noisy - clean, axis=-1)
+
+
+def jitter_noise_realizations(
+    model,
+    inputs,
+    n_realizations: int = 32,
+    jitter_rel: float = 0.01,
+    seed: int = 999,
+    rng_seed: int = 0,
+    return_full: bool = False,
+) -> np.ndarray:
+    """
+    Draws `n_realizations` independent embedding-jitter baseline realizations under
+    the currently active hooks, sharing a single clean forward pass.
+
+    For `n_realizations=1` and `return_full=False`, realization 0 matches
+    `jitter_noise_matrix(..., seed=seed)` identically.
+
+    Returns:
+        Array of shape `(n_realizations, layers, tokens)` when `return_full=False`,
+        or `(n_realizations, layers, tokens, d_model)` when `return_full=True`.
+    """
+    if n_realizations < 1:
+        raise ValueError(f"n_realizations must be >= 1, got {n_realizations}")
+    emb = model.get_input_embeddings()(inputs["input_ids"]).detach()
+    std = max(1e-4, jitter_rel * emb.float().norm(dim=-1).mean().item())
+    gen = torch.Generator(device="cpu").manual_seed(seed)
+    realizations = []
+    with _preserve_rng():
+        clean = _run(model, inputs, None, rng_seed, inputs_embeds=emb)
+        for _ in range(n_realizations):
+            jitter = (torch.randn(emb.shape, generator=gen) * std).to(emb.device, emb.dtype)
+            noisy = _run(model, inputs, None, rng_seed, inputs_embeds=emb + jitter)
+            diff = noisy - clean
+            realizations.append(diff if return_full else np.linalg.norm(diff, axis=-1))
+    return np.stack(realizations, axis=0)
 
 
 def paired_pci(model, inputs, impulse: Impulse, noise_matrix: np.ndarray,

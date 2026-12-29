@@ -19,7 +19,10 @@ from src.metrics.evoked import (  # noqa: E402
     Impulse,
     intact_hidden_states,
     jitter_noise_matrix,
+    jitter_noise_realizations,
     paired_evoked_response,
+    paired_evoked_responses,
+    paired_evoked_tensors,
     unpaired_evoked_response,
 )
 
@@ -86,6 +89,32 @@ class TestPairedEvokedResponse(unittest.TestCase):
         noise = jitter_noise_matrix(self.model, self.inputs)
         self.assertEqual(noise.shape, (4, 10))
         self.assertGreater(float(noise.mean()), 0.0)
+
+    def test_jitter_noise_realizations_matches_single_and_full_norm(self):
+        torch.manual_seed(77)
+        expected_next = torch.rand(3)
+        torch.manual_seed(77)
+        single = jitter_noise_matrix(self.model, self.inputs, seed=999, rng_seed=0)
+        reals = jitter_noise_realizations(self.model, self.inputs, n_realizations=3, seed=999, rng_seed=0)
+        full = jitter_noise_realizations(
+            self.model, self.inputs, n_realizations=3, seed=999, rng_seed=0, return_full=True
+        )
+        self.assertTrue(torch.equal(expected_next, torch.rand(3)))
+        self.assertEqual(reals.shape, (3, 4, 10))
+        self.assertEqual(full.shape[:3], (3, 4, 10))
+        np.testing.assert_allclose(reals[0], single, atol=1e-5)
+        np.testing.assert_allclose(np.linalg.norm(full, axis=-1), reals, atol=1e-5)
+        # Distinct realizations differ
+        self.assertGreater(float(np.abs(reals[1] - reals[0]).max()), 0.0)
+
+    def test_paired_evoked_tensors_matches_norms_and_zero_under_damping(self):
+        impulses = [self.zero, self.pulse]
+        with induce_coma(self.model, [2, 3], kind="residual", alpha=0.3):
+            tensors = paired_evoked_tensors(self.model, self.inputs, impulses, rng_seed=5)
+            norms = paired_evoked_responses(self.model, self.inputs, impulses, rng_seed=5)
+        self.assertEqual(len(tensors), 2)
+        self.assertEqual(float(np.abs(tensors[0]).max()), 0.0)
+        np.testing.assert_allclose(np.linalg.norm(tensors[1], axis=-1), norms[1], atol=1e-5)
 
 
 class TestAutonomousRegulatorCancelsScalarLesion(unittest.TestCase):
