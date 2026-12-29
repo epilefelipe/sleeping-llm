@@ -243,8 +243,142 @@ def fig_exp23():
     save(fig, "exp23_eeg_vs_models.png", f"run_exp23_eeg_comparison_{run['run_uuid']}.json")
 
 
+def fig_exp27():
+    run = latest("run_exp27_pci_sensitivity_*.json")
+    if run is None:
+        return print("skip EXP-27 (no results)")
+    source = f"run_exp27_pci_sensitivity_{run['run_uuid']}.json"
+    models = list(run["results"].get("models", {}))
+    variants = run["config"]["variants"]
+    v_labels = {
+        "global_p99": "global p99 (repo default)",
+        "per_layer_p99": "per-layer p99",
+        "bootstrap_max_all": "bootstrap max (all tokens)",
+        "bootstrap_max_no_pos0": "bootstrap max (no pos=0)",
+        "per_cell_p99": "per-cell p99",
+    }
+    amps = run["config"]["amplitude_factors"]
+    x_idx = np.arange(len(amps))
+    x_ticks = [0, 2, 4, 6, 8, 10, 12]
+    x_tick_labels = [f"{amps[i]:g}" for i in x_ticks]
+
+    if models:
+        # Figure 1: Intact 2D PCI and activation rate p1 vs impulse amplitude
+        fig, axes = plt.subplots(2, len(models), figsize=(4.0 * len(models), 5.6), sharex=True)
+        axes = np.atleast_2d(axes)
+        for col, mid in enumerate(models):
+            sw = run["results"]["models"][mid]["sweep_2d"]
+            ax_pci, ax_p1 = axes[0, col], axes[1, col]
+            for vi, v in enumerate(variants):
+                rows = sw["curves"]["1.00"]["intact_th"][v]
+                ax_pci.plot(x_idx, [r["pci_mean"] for r in rows], marker="o", ms=3.5,
+                            color=SERIES[vi], label=v_labels.get(v, v))
+                ax_p1.plot(x_idx, [r["activation_rate_mean"] for r in rows], marker="o", ms=3.5,
+                           color=SERIES[vi])
+            ax_pci.axvline(amps.index(2.5), color=MUTED, ls=":", lw=0.9)
+            ax_p1.axvline(amps.index(2.5), color=MUTED, ls=":", lw=0.9)
+            ax_p1.axhline(0.015, color=SERIES[7], ls="--", lw=1.0)
+            ax_pci.set_title(mid, color=TEXT, fontsize=9)
+            ax_pci.set_ylim(-0.03, 1.05)
+            ax_p1.set_ylim(-0.02, 0.55)
+            ax_p1.set_xticks(x_ticks, x_tick_labels, fontsize=7)
+            ax_p1.set_xlabel("Impulse amplitude (x intact block-3 norm)")
+        axes[0, 0].set_ylabel("PCI (3 prompts x 3 seeds)")
+        axes[1, 0].set_ylabel("Activation rate p1")
+        fig.subplots_adjust(hspace=0.24, wspace=0.18)
+        handles, labels = axes[0, 0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=7.5, bbox_to_anchor=(0.5, -0.07))
+        fig.suptitle(
+            "EXP-27 (intact, 2D norms): activation rate p1 rises monotonically while Casali PCI shows cliffs and inverted-U drops",
+            color=TEXT, fontsize=9.5, y=1.02,
+        )
+        save(fig, "exp27_pci_vs_amplitude.png", source)
+
+        # Figure 2: Deep damping (alpha=0.05 state-matched 2D) and full 3D hidden states (intact)
+        fig, axes = plt.subplots(2, len(models), figsize=(4.0 * len(models), 5.6))
+        axes = np.atleast_2d(axes)
+        amps_3d = run["config"]["full_state_amplitudes"]
+        x3 = np.arange(len(amps_3d))
+        x3_labels = [f"{a:g}" for a in amps_3d]
+        v3_colors = {"global_p99": SERIES[0], "bootstrap_max_all": SERIES[2], "bootstrap_max_no_pos0": SERIES[3]}
+        for col, mid in enumerate(models):
+            mres = run["results"]["models"][mid]
+            ax_d, ax_3d = axes[0, col], axes[1, col]
+            for vi, v in enumerate(variants):
+                rows = mres["sweep_2d"]["curves"]["0.05"]["state_th"][v]
+                ax_d.plot(x_idx, [r["pci_mean"] for r in rows], marker="o", ms=3.5,
+                          color=SERIES[vi], label=v_labels.get(v, v))
+            ax_d.set_title(f"{mid} (2D, alpha=0.05 state th)", color=TEXT, fontsize=8.5)
+            ax_d.set_ylim(-0.03, 1.05)
+            ax_d.set_xticks(x_ticks, x_tick_labels, fontsize=7)
+            f3 = mres.get("full_state_3d")
+            if f3:
+                for v, col_hex in v3_colors.items():
+                    rows3 = f3["by_alpha"]["1.00"]["intact_th"][v]
+                    ax_3d.plot(x3, [r["pci"] for r in rows3], marker="s", ms=4, color=col_hex,
+                               label=v_labels.get(v, v))
+            ax_3d.set_title(f"{mid} (3D full states, intact)", color=TEXT, fontsize=8.5)
+            ax_3d.set_ylim(-0.03, 0.70)
+            ax_3d.set_xticks(x3, x3_labels, fontsize=7)
+            ax_3d.set_xlabel("Impulse amplitude (x intact block-3 norm)")
+        axes[0, 0].set_ylabel("2D PCI (damped alpha=0.05)")
+        axes[1, 0].set_ylabel("3D full-state PCI (intact)")
+        fig.subplots_adjust(hspace=0.34, wspace=0.18)
+        handles, labels = axes[0, 0].get_legend_handles_labels()
+        fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=7.5, bbox_to_anchor=(0.5, -0.07))
+        fig.suptitle(
+            "EXP-27: damped 2D sweeps and full 3D hidden-state checks confirm non-monotone PCI and pos=0 collapse",
+            color=TEXT, fontsize=9.5, y=1.02,
+        )
+        save(fig, "exp27_damped_and_3d.png", source)
+
+    # Figure 3: Archived Qwen3-4B (90 npz) threshold re-analysis + synthetic finite-size geometry control
+    q3 = run["results"].get("qwen3_4b_archived_npz")
+    syn = run["results"].get("synthetic_finite_size")
+    if q3 and syn and q3.get("n_records", 0) > 0:
+        fig, (ax_q3, ax_syn) = plt.subplots(1, 2, figsize=(11.2, 4.0))
+        q3_specs = [
+            ("global_p99", "global p99 (0/9 intact)", SERIES[0]),
+            ("per_layer_p99_all", "per-layer p99 all (rho=+0.64 cliff)", SERIES[1]),
+            ("per_layer_p99_no_pos0", "per-layer p99 no pos=0 (rho=-0.56)", SERIES[3]),
+            ("per_cell_1x", "per-cell 1x (rho=-0.43)", SERIES[4]),
+        ]
+        for key, label, col_hex in q3_specs:
+            rows = q3["variants"][key]["by_alpha"]
+            ax_q3.plot([r["alpha"] for r in rows], [r["pci_mean"] for r in rows],
+                       marker="o", ms=4, color=col_hex, label=label)
+        ax_q3.invert_xaxis()
+        ax_q3.set_ylim(-0.03, 0.86)
+        ax_q3.set_xlabel("Residual damping alpha (1 = intact)")
+        ax_q3.set_ylabel("PCI (3 prompts x 3 seeds)")
+        ax_q3.set_title("Qwen3-4B archive (90 .npz): removing pos=0 flips slope", color=TEXT, fontsize=9)
+        ax_q3.legend(fontsize=7.2, loc="upper right")
+
+        shape_colors = {"12x14": SERIES[0], "24x14": SERIES[1], "36x14": SERIES[2]}
+        for sh, col_hex in shape_colors.items():
+            srows = syn["shapes"][sh]["rows"]
+            ax_syn.plot([r["actual_p1_cone"] for r in srows], [r["causal_wedge_pci"] for r in srows],
+                        marker="o", ms=3.5, color=col_hex, label=f"causal wedge ({sh})")
+        ref_rows = syn["shapes"]["24x14"]["rows"]
+        ax_syn.plot([r["actual_p1_full"] for r in ref_rows], [r["full_grid_random_pci"] for r in ref_rows],
+                    ls="--", color=MUTED, lw=1.5, label="i.i.d. random (24x14)")
+        ax_syn.axvline(0.015, color=SERIES[7], ls=":", lw=1.1, label="0.015 occupancy floor")
+        ax_syn.set_ylim(-0.03, 1.08)
+        ax_syn.set_xlabel("Binary matrix occupancy p1")
+        ax_syn.set_ylabel("Casali PCI (clipped)")
+        ax_syn.set_title("Synthetic finite-size control: wedges fall after 0.015 cliff", color=TEXT, fontsize=9)
+        ax_syn.legend(fontsize=7.2, loc="upper right", bbox_to_anchor=(0.99, 0.89))
+        fig.subplots_adjust(wspace=0.24)
+
+        fig.suptitle(
+            "EXP-27 mechanism: pos=0 attention sinks explain Qwen3-4B, and finite-size wedge geometry drives the inverted-U",
+            color=TEXT, fontsize=9.5, y=1.04,
+        )
+        save(fig, "exp27_qwen3_and_finite_size.png", source)
+
+
 def main():
-    for fn in (fig_exp17, fig_exp18, fig_exp19, fig_exp20, fig_exp21, fig_exp23):
+    for fn in (fig_exp17, fig_exp18, fig_exp19, fig_exp20, fig_exp21, fig_exp23, fig_exp27):
         fn()
 
 

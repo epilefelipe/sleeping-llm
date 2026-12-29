@@ -7,7 +7,7 @@ Implements the clinical gold-standard methodology:
 4. Casali source entropy asymptotic Lempel-Ziv normalization with minimal significance floor.
 """
 
-from typing import Tuple, Optional
+from typing import Optional, Tuple, Union
 import numpy as np
 
 
@@ -188,3 +188,157 @@ def lempel_ziv_76_fast(binary_string: str) -> int:
         c += 1
         i += lo + 1
     return c
+
+
+def _apply_threshold_floor(thresholds: np.ndarray) -> np.ndarray:
+    """Matches `binarize_spatiotemporal_response`: replace near-zero thresholds with 1e-4."""
+    return np.where(thresholds <= 1e-9, 1e-4, thresholds).astype(np.float64, copy=False)
+
+
+def pci_from_binary_matrix(
+    binary_matrix: np.ndarray,
+    min_activation_rate: float = 0.015,
+    clip: bool = True,
+) -> float:
+    """
+    Computes normalized Casali-style LZ76 PCI directly from a binarized evoked matrix.
+
+    Supports both 2D `(layers, tokens)` matrices (column-wise raster matching
+    `compute_casali_pci`) and 3D `(layers, tokens, d_model)` full-state arrays
+    (time-major raster: all spatial `(layer, unit)` entries at token `t` before `t+1`).
+    """
+    arr = np.asarray(binary_matrix)
+    if arr.ndim not in (2, 3):
+        raise ValueError(f"Expected 2D or 3D binary matrix, got shape {arr.shape}")
+    total_length = int(arr.size)
+    if total_length <= 1:
+        return 0.0
+
+    bits = (arr != 0).astype(np.uint8, copy=False)
+    p1 = float(np.mean(bits))
+    p0 = 1.0 - p1
+    if p1 < min_activation_rate or p0 < min_activation_rate:
+        return 0.0
+
+    if bits.ndim == 2:
+        raster = bits.T.ravel()
+    else:
+        raster = np.transpose(bits, (1, 0, 2)).ravel()
+    serialized = "".join("1" if b else "0" for b in raster.tolist())
+    c = lempel_ziv_76_fast(serialized)
+    shannon_entropy = -(p1 * np.log2(p1) + p0 * np.log2(p0))
+    c_max = (total_length * shannon_entropy) / np.log2(total_length)
+    if c_max <= 0.0:
+        return 0.0
+
+    pci = c / c_max
+    return float(np.clip(pci, 0.0, 1.0)) if clip else float(pci)
+
+
+def compute_per_layer_thresholds(
+    baseline_noise: np.ndarray,
+    significance_percentile: float = 99.0,
+    exclude_pos0: bool = False,
+) -> np.ndarray:
+    """
+    Per-layer percentile threshold from 2D `(layers, tokens)`, 3D `(realizations, layers, tokens)`,
+    or 4D `(realizations, layers, tokens, d_model)` baseline noise arrays.
+
+    Returns an array broadcastable to the corresponding evoked shape: `(layers, 1)` for 2D/3D
+    inputs or `(layers, 1, 1)` for 4D inputs.
+    """
+    abs_noise = np.abs(np.asarray(baseline_noise, dtype=np.float64))
+    if abs_noise.ndim == 2:
+        start_t = 1 if (exclude_pos0 and abs_noise.shape[1] > 1) else 0
+        vals = np.percentile(abs_noise[:, start_t:], significance_percentile, axis=1)
+        return _apply_threshold_floor(vals)[:, None]
+    if abs_noise.ndim == 3:
+        start_t = 1 if (exclude_pos0 and abs_noise.shape[2] > 1) else 0
+        vals = np.percentile(abs_noise[:, :, start_t:], significance_percentile, axis=(0, 2))
+        return _apply_threshold_floor(vals)[:, None]
+    if abs_noise.ndim == 4:
+        start_t = 1 if (exclude_pos0 and abs_noise.shape[2] > 1) else 0
+        vals = np.percentile(abs_noise[:, :, start_t:, :], significance_percentile, axis=(0, 2, 3))
+        return _apply_threshold_floor(vals)[:, None, None]
+    raise ValueError(f"Expected 2D, 3D, or 4D baseline array, got shape {abs_noise.shape}")
+
+
+def compute_bootstrap_max_thresholds(
+    baseline_realizations: np.ndarray,
+    significance_percentile: float = 99.0,
+    n_boot: int = 500,
+    seed: int = 0,
+    exclude_pos0: bool = False,
+) -> np.ndarray:
+    """
+    Per-layer bootstrap max-statistic threshold (Casali et al. 2013 rule).
+
+    Given `K` baseline realizations of shape `(K, layers, tokens)` or
+    `(K, layers, tokens, d_model)`, each bootstrap draw independently resamples a
+    realization index at each token position `t` and computes the per-layer maximum
+    across time (and `d_model` for 4D inputs). The threshold for layer `l` is the
+    `significance_percentile` of those `n_boot` max-statistics, controlling the
+    per-layer family-wise false-positive rate across token positions.
+
+    Setting `exclude_pos0=True` drops token position 0 (the unpulsed BOS/attention-sink
+    column) when computing the max-statistic, isolating positional outlier inflation.
+
+    Returns shape `(layers, 1)` for 3D inputs or `(layers, 1, 1)` for 4D inputs.
+    """
+    abs_r = np.abs(np.asarray(baseline_realizations, dtype=np.float64))
+    if abs_r.ndim not in (3, 4):
+        raise ValueError(f"Expected 3D or 4D baseline realizations, got shape {abs_r.shape}")
+    if abs_r.shape[0] < 1:
+        raise ValueError("baseline_realizations must contain at least one realization")
+    if n_boot < 1:
+        raise ValueError(f"n_boot must be >= 1, got {n_boot}")
+
+    start_t = 1 if (exclude_pos0 and abs_r.shape[2] > 1) else 0
+    if abs_r.ndim == 4:
+        per_kt = abs_r[:, :, start_t:, :].max(axis=-1)
+    else:
+        per_kt = abs_r[:, :, start_t:]
+
+    n_real, n_layers, n_tok = per_kt.shape
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n_real, size=(n_boot, n_layers, n_tok))
+    layer_idx = np.arange(n_layers)[None, :, None]
+    time_idx = np.arange(n_tok)[None, None, :]
+    boot_max = per_kt[idx, layer_idx, time_idx].max(axis=-1)
+    vals = np.percentile(boot_max, significance_percentile, axis=0)
+    floored = _apply_threshold_floor(vals)
+    return floored[:, None, None] if abs_r.ndim == 4 else floored[:, None]
+
+
+def compute_per_cell_thresholds(
+    baseline_realizations: np.ndarray,
+    significance_percentile: float = 99.0,
+) -> np.ndarray:
+    """
+    Per-cell `(layer, token)` or `(layer, token, d_model)` percentile threshold across
+    `K` baseline realizations along axis 0, removing both depth and positional scale differences.
+    """
+    abs_r = np.abs(np.asarray(baseline_realizations, dtype=np.float64))
+    if abs_r.ndim not in (3, 4):
+        raise ValueError(f"Expected 3D or 4D baseline realizations, got shape {abs_r.shape}")
+    vals = np.percentile(abs_r, significance_percentile, axis=0)
+    return _apply_threshold_floor(vals)
+
+
+def compute_casali_pci_with_thresholds(
+    evoked_matrix: np.ndarray,
+    thresholds: Union[float, np.ndarray],
+    min_activation_rate: float = 0.015,
+    clip: bool = True,
+) -> Tuple[float, float]:
+    """
+    Binarizes `evoked_matrix` against scalar, per-layer, or per-cell `thresholds` and
+    returns `(pci, activation_rate)`.
+    """
+    evoked = np.asarray(evoked_matrix)
+    if evoked.size == 0:
+        return 0.0, 0.0
+    binary = (np.abs(evoked) > thresholds).astype(np.uint8)
+    activation_rate = float(np.mean(binary))
+    pci = pci_from_binary_matrix(binary, min_activation_rate=min_activation_rate, clip=clip)
+    return pci, activation_rate
